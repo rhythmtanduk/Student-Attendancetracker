@@ -1,0 +1,475 @@
+CREATE DATABASE IF NOT EXISTS attendancedb DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE attendancedb;
+SET NAMES utf8mb4;
+
+-- ---------------------------------------------------------------------
+-- 1. Tables (in the order that foreign keys need)
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id    INT NOT NULL AUTO_INCREMENT,
+  full_name  VARCHAR(100) NOT NULL,
+  username   VARCHAR(50)  NOT NULL,
+  password   VARCHAR(255) NOT NULL,
+  role       ENUM('Administrator','Teacher','Student') NOT NULL DEFAULT 'Student',
+  email      VARCHAR(100) NOT NULL,
+  status     ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  last_login DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uq_users_username (username),
+  UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS classes (
+  class_id   INT NOT NULL AUTO_INCREMENT,
+  class_name VARCHAR(20) NOT NULL,
+  section    VARCHAR(5)  NOT NULL,
+  PRIMARY KEY (class_id),
+  UNIQUE KEY uq_class_section (class_name, section)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS teachers (
+  teacher_id INT NOT NULL AUTO_INCREMENT,
+  full_name  VARCHAR(100) NOT NULL,
+  subject    VARCHAR(100) NOT NULL,
+  email      VARCHAR(100) NOT NULL,
+  user_id    INT NULL,
+  phone      VARCHAR(15) NULL,
+  status     ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (teacher_id),
+  UNIQUE KEY uq_teachers_email (email),
+  KEY fk_teachers_user (user_id),
+  CONSTRAINT fk_teachers_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS students (
+  student_id     INT NOT NULL AUTO_INCREMENT,
+  roll_no        VARCHAR(20)  NOT NULL,
+  full_name      VARCHAR(100) NOT NULL,
+  class          VARCHAR(50)  NOT NULL,
+  section        VARCHAR(20)  NOT NULL,
+  email          VARCHAR(100) NOT NULL,
+  class_id       INT NULL,
+  user_id        INT NULL,
+  phone          VARCHAR(15)  NULL,
+  guardian_name  VARCHAR(100) NULL,
+  guardian_email VARCHAR(100) NULL,
+  gender         ENUM('Male','Female','Other') NULL,
+  dob            DATE NULL,
+  status         ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (student_id),
+  UNIQUE KEY uq_students_email (email),
+  UNIQUE KEY uq_students_class_roll (class_id, roll_no),
+  KEY fk_students_user (user_id),
+  CONSTRAINT fk_students_class FOREIGN KEY (class_id) REFERENCES classes (class_id) ON DELETE SET NULL,
+  CONSTRAINT fk_students_user  FOREIGN KEY (user_id)  REFERENCES users (user_id)    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subjects (
+  subject_id   INT NOT NULL AUTO_INCREMENT,
+  subject_name VARCHAR(100) NOT NULL,
+  class_id     INT NOT NULL,
+  teacher_id   INT NULL,
+  PRIMARY KEY (subject_id),
+  UNIQUE KEY uq_subject_class (subject_name, class_id),
+  KEY fk_subjects_class (class_id),
+  KEY fk_subjects_teacher (teacher_id),
+  CONSTRAINT fk_subjects_class   FOREIGN KEY (class_id)   REFERENCES classes (class_id)   ON DELETE CASCADE,
+  CONSTRAINT fk_subjects_teacher FOREIGN KEY (teacher_id) REFERENCES teachers (teacher_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS attendance (
+  attendance_id   INT NOT NULL AUTO_INCREMENT,
+  student_id      INT NOT NULL,
+  teacher_id      INT NULL,
+  attendance_date DATE NOT NULL,
+  status          ENUM('Present','Absent','Late') NOT NULL,
+  PRIMARY KEY (attendance_id),
+  UNIQUE KEY unique_student_day (student_id, attendance_date),
+  KEY fk_att_teacher (teacher_id),
+  CONSTRAINT fk_att_student FOREIGN KEY (student_id) REFERENCES students (student_id) ON DELETE CASCADE,
+  CONSTRAINT fk_att_teacher FOREIGN KEY (teacher_id) REFERENCES teachers (teacher_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS reports (
+  report_id             INT NOT NULL AUTO_INCREMENT,
+  student_id            INT NOT NULL,
+  report_date           DATE NOT NULL,
+  from_date             DATE NOT NULL,
+  to_date               DATE NOT NULL,
+  total_days            INT NOT NULL DEFAULT 0,
+  attended_days         INT NOT NULL DEFAULT 0,
+  attendance_percentage DECIMAL(5,2) NOT NULL DEFAULT 0,
+  remarks               VARCHAR(255) NULL,
+  PRIMARY KEY (report_id),
+  UNIQUE KEY unique_student_period (student_id, from_date, to_date),
+  CONSTRAINT fk_reports_student FOREIGN KEY (student_id) REFERENCES students (student_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS holidays (
+  holiday_id   INT NOT NULL AUTO_INCREMENT,
+  holiday_date DATE NOT NULL,
+  title        VARCHAR(100) NOT NULL,
+  PRIMARY KEY (holiday_id),
+  UNIQUE KEY holiday_date (holiday_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS leave_requests (
+  leave_id    INT NOT NULL AUTO_INCREMENT,
+  student_id  INT NOT NULL,
+  from_date   DATE NOT NULL,
+  to_date     DATE NOT NULL,
+  reason      VARCHAR(255) NOT NULL,
+  status      ENUM('Pending','Approved','Rejected') NOT NULL DEFAULT 'Pending',
+  reviewed_by INT NULL,
+  review_note VARCHAR(255) NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (leave_id),
+  KEY fk_leave_student (student_id),
+  KEY fk_leave_reviewer (reviewed_by),
+  CONSTRAINT fk_leave_student  FOREIGN KEY (student_id)  REFERENCES students (student_id) ON DELETE CASCADE,
+  CONSTRAINT fk_leave_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (user_id)       ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+  notification_id INT NOT NULL AUTO_INCREMENT,
+  user_id         INT NOT NULL,
+  message         VARCHAR(255) NOT NULL,
+  link            VARCHAR(255) NULL,
+  is_read         TINYINT(1) NOT NULL DEFAULT 0,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (notification_id),
+  KEY fk_notif_user (user_id),
+  CONSTRAINT fk_notif_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS activity_logs (
+  log_id     INT NOT NULL AUTO_INCREMENT,
+  user_id    INT NULL,
+  action     VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (log_id),
+  KEY fk_log_user (user_id),
+  CONSTRAINT fk_log_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Reserved for a future "forgot password" feature (not used yet)
+CREATE TABLE IF NOT EXISTS password_resets (
+  reset_id   INT NOT NULL AUTO_INCREMENT,
+  user_id    INT NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  PRIMARY KEY (reset_id),
+  KEY fk_reset_user (user_id),
+  CONSTRAINT fk_reset_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- 2. View: attendance total and percentage of every student
+--    (Late counts as attended, Absent does not)
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE VIEW v_student_attendance AS
+SELECT s.student_id, s.roll_no, s.full_name, s.class_id,
+       COUNT(a.attendance_id) AS total_classes,
+       COALESCE(SUM(a.status IN ('Present','Late')), 0) AS attended,
+       COALESCE(ROUND(100 * SUM(a.status IN ('Present','Late')) / NULLIF(COUNT(a.attendance_id), 0), 1), 0) AS percentage
+FROM students s
+LEFT JOIN attendance a ON a.student_id = s.student_id
+GROUP BY s.student_id, s.roll_no, s.full_name, s.class_id;
+
+-- ---------------------------------------------------------------------
+-- 3. YOUR ORIGINAL DATA
+-- ---------------------------------------------------------------------
+INSERT INTO users (user_id, full_name, username, password, role, email, status) VALUES
+(1, 'Admin User',    'admin', '$2y$10$1IchOvG6qYiZ6d9jySJrculnShHS08/dQLsVtbh8Z86wfJxJJUo0O', 'Administrator', 'admin@gmail.com', 'active'),
+(2, 'Sita Maharjan', 'sita',  '$2y$10$uXRCFiYbEofAVXBu/NKf6uauShuOYL5c/AOusXdKeKFUAXrx.GZaa', 'Teacher',       'sita@gmail.com',  'active'),
+(3, 'Ram Maharjan',  'ram',   '$2y$10$sYzA/w7BUU22Ry.4IZaoZunVlhTQSo.ys6PUNteVAMFmbR//PwF/W', 'Student',       'ram@gmail.com',   'active'),
+(6, 'abc',           'abc',   '$2y$10$DN1PNNvLOjfY1uNPEayiyOhLTbfu8r.OWdNTEgmuLHhY38NDVpq/m', 'Teacher',       'abc@gmail.com',   'active'),
+(7, 'xyz',           'xyz',   '$2y$10$NgLMhxPEFTdSMKl0Z8dwXeNpA.dlNAvbW.0OLIks4LiYsyPCmwpxq', 'Administrator', 'xyz@gmail.com',   'active');
+
+INSERT INTO classes (class_name, section) VALUES ('11', 'A'), ('11', 'B'), ('12', 'C'), ('12', 'A'), ('12', 'B');
+
+INSERT INTO students (roll_no, full_name, class, section, email, class_id)
+SELECT t.roll_no, t.full_name, c.class_name, c.section, t.email, c.class_id
+FROM (
+    SELECT '1' AS roll_no, 'Rohan' AS full_name, 'rohan@gmail.com' AS email, '11' AS cn, 'A' AS sc
+    UNION ALL SELECT '1', 'Shreya',       'shreya@gmail.com',  '11', 'B'
+    UNION ALL SELECT '1', 'sujan',        'sujan23@gmail.com', '12', 'C'
+    UNION ALL SELECT '2', 'Ram Maharjan', 'ram@gmail.com',     '11', 'A'
+) t
+JOIN classes c ON c.class_name = t.cn AND c.section = t.sc;
+
+INSERT INTO holidays (holiday_date, title) VALUES ('2026-11-09', 'Laxmi Puja');
+
+-- ---------------------------------------------------------------------
+-- 4. SAMPLE DATA
+-- ---------------------------------------------------------------------
+INSERT IGNORE INTO teachers (full_name, subject, email, phone) VALUES
+('Sita Maharjan',    'Mathematics',      'sita@gmail.com',             '9841000001'),
+('Rajesh Karki',     'Physics',          'rajesh.karki@gmail.com',     '9841000002'),
+('Sunita Gurung',    'English',          'sunita.gurung@gmail.com',    '9841000003'),
+('Prakash Adhikari', 'Computer Science', 'prakash.adhikari@gmail.com', '9841000004'),
+('Meena Thapa',      'Accountancy',      'meena.thapa@gmail.com',      '9841000005'),
+('Dipak Rai',        'Economics',        'dipak.rai@gmail.com',        '9841000006');
+
+INSERT IGNORE INTO subjects (subject_name, class_id, teacher_id)
+SELECT x.subject_name, c.class_id, t.teacher_id
+FROM (
+    SELECT 'Mathematics' AS subject_name, 'sita@gmail.com' AS temail
+    UNION ALL SELECT 'Physics',          'rajesh.karki@gmail.com'
+    UNION ALL SELECT 'English',          'sunita.gurung@gmail.com'
+    UNION ALL SELECT 'Computer Science', 'prakash.adhikari@gmail.com'
+    UNION ALL SELECT 'Accountancy',      'meena.thapa@gmail.com'
+    UNION ALL SELECT 'Economics',        'dipak.rai@gmail.com'
+) x
+JOIN teachers t ON t.email = x.temail
+CROSS JOIN classes c;
+
+INSERT IGNORE INTO holidays (holiday_date, title) VALUES
+('2026-09-19', 'Constitution Day'),
+('2026-10-20', 'Dashain Holiday'),
+('2026-10-21', 'Dashain Holiday'),
+('2026-10-22', 'Dashain Holiday'),
+('2026-11-10', 'Mha Puja'),
+('2026-11-11', 'Bhai Tika'),
+('2026-12-25', 'Christmas Day'),
+('2026-12-30', 'Tamu Lhosar'),
+('2027-01-11', 'Prithvi Jayanti'),
+('2027-01-14', 'Maghe Sankranti');
+
+INSERT IGNORE INTO students (roll_no, full_name, class, section, email, class_id)
+SELECT t.roll_no, t.full_name, c.class_name, c.section, t.email, c.class_id
+FROM (
+    SELECT '3' AS roll_no, 'Anita Shrestha' AS full_name, 'anita.shrestha@gmail.com' AS email, '11' AS cn, 'A' AS sc
+    UNION ALL SELECT '4', 'Bikash Tamang', 'bikash.tamang@gmail.com', '11', 'A'
+    UNION ALL SELECT '5', 'Sabina Gurung', 'sabina.gurung@gmail.com', '11', 'A'
+    UNION ALL SELECT '6', 'Rohit Karki', 'rohit.karki@gmail.com', '11', 'A'
+    UNION ALL SELECT '7', 'Pooja Thapa', 'pooja.thapa@gmail.com', '11', 'A'
+    UNION ALL SELECT '8', 'Suman Rai', 'suman.rai@gmail.com', '11', 'A'
+    UNION ALL SELECT '9', 'Kritika Adhikari', 'kritika.adhikari@gmail.com', '11', 'A'
+    UNION ALL SELECT '10', 'Nabin Magar', 'nabin.magar@gmail.com', '11', 'A'
+    UNION ALL SELECT '11', 'Sneha Maharjan', 'sneha.maharjan@gmail.com', '11', 'A'
+    UNION ALL SELECT '12', 'Aayush Basnet', 'aayush.basnet@gmail.com', '11', 'A'
+    UNION ALL SELECT '2', 'Manisha Khadka', 'manisha.khadka@gmail.com', '11', 'B'
+    UNION ALL SELECT '3', 'Dipesh Lama', 'dipesh.lama@gmail.com', '11', 'B'
+    UNION ALL SELECT '4', 'Roshani Bhandari', 'roshani.bhandari@gmail.com', '11', 'B'
+    UNION ALL SELECT '5', 'Sandesh Pandey', 'sandesh.pandey@gmail.com', '11', 'B'
+    UNION ALL SELECT '6', 'Binita Sherpa', 'binita.sherpa@gmail.com', '11', 'B'
+    UNION ALL SELECT '7', 'Kiran Oli', 'kiran.oli@gmail.com', '11', 'B'
+    UNION ALL SELECT '8', 'Samikshya Joshi', 'samikshya.joshi@gmail.com', '11', 'B'
+    UNION ALL SELECT '9', 'Prabin Dahal', 'prabin.dahal@gmail.com', '11', 'B'
+    UNION ALL SELECT '10', 'Nisha Limbu', 'nisha.limbu@gmail.com', '11', 'B'
+    UNION ALL SELECT '11', 'Ujjwal Rana', 'ujjwal.rana@gmail.com', '11', 'B'
+    UNION ALL SELECT '1', 'Srijana Acharya', 'srijana.acharya@gmail.com', '12', 'A'
+    UNION ALL SELECT '2', 'Anil Chaudhary', 'anil.chaudhary@gmail.com', '12', 'A'
+    UNION ALL SELECT '3', 'Rekha Poudel', 'rekha.poudel@gmail.com', '12', 'A'
+    UNION ALL SELECT '4', 'Bibek Neupane', 'bibek.neupane@gmail.com', '12', 'A'
+    UNION ALL SELECT '5', 'Sarita Bista', 'sarita.bista@gmail.com', '12', 'A'
+    UNION ALL SELECT '6', 'Milan Ghimire', 'milan.ghimire@gmail.com', '12', 'A'
+    UNION ALL SELECT '7', 'Kabita Rawal', 'kabita.rawal@gmail.com', '12', 'A'
+    UNION ALL SELECT '8', 'Santosh Khatri', 'santosh.khatri@gmail.com', '12', 'A'
+    UNION ALL SELECT '9', 'Puja Subedi', 'puja.subedi@gmail.com', '12', 'A'
+    UNION ALL SELECT '10', 'Rabin Maharjan', 'rabin.maharjan@gmail.com', '12', 'A'
+    UNION ALL SELECT '1', 'Asmita Regmi', 'asmita.regmi@gmail.com', '12', 'B'
+    UNION ALL SELECT '2', 'Nirajan Shah', 'nirajan.shah@gmail.com', '12', 'B'
+    UNION ALL SELECT '3', 'Laxmi Dhakal', 'laxmi.dhakal@gmail.com', '12', 'B'
+    UNION ALL SELECT '4', 'Sagar Bhattarai', 'sagar.bhattarai@gmail.com', '12', 'B'
+    UNION ALL SELECT '5', 'Dikshya Pokharel', 'dikshya.pokharel@gmail.com', '12', 'B'
+    UNION ALL SELECT '6', 'Rupesh Yadav', 'rupesh.yadav@gmail.com', '12', 'B'
+    UNION ALL SELECT '7', 'Anjali Koirala', 'anjali.koirala@gmail.com', '12', 'B'
+    UNION ALL SELECT '8', 'Bishal Ale', 'bishal.ale@gmail.com', '12', 'B'
+    UNION ALL SELECT '9', 'Mina Thakuri', 'mina.thakuri@gmail.com', '12', 'B'
+    UNION ALL SELECT '10', 'Saroj Kunwar', 'saroj.kunwar@gmail.com', '12', 'B'
+    UNION ALL SELECT '2', 'Gita Pun', 'gita.pun@gmail.com', '12', 'C'
+    UNION ALL SELECT '3', 'Hari Chand', 'hari.chand@gmail.com', '12', 'C'
+    UNION ALL SELECT '4', 'Sushma Basnyat', 'sushma.basnyat@gmail.com', '12', 'C'
+    UNION ALL SELECT '5', 'Kamal Shahi', 'kamal.shahi@gmail.com', '12', 'C'
+    UNION ALL SELECT '6', 'Ritu Bohara', 'ritu.bohara@gmail.com', '12', 'C'
+) t
+JOIN classes c ON c.class_name = t.cn AND c.section = t.sc;
+
+INSERT IGNORE INTO attendance (student_id, teacher_id, attendance_date, status)
+SELECT s.student_id,
+       t.teacher_id,
+       d.att_date,
+       CASE
+         WHEN MOD(s.student_id * 37 + TO_DAYS(d.att_date) * 11, 100) < IF(MOD(s.student_id, 7) = 0, 45, IF(MOD(s.student_id, 5) = 0, 68, 84)) THEN 'Present'
+         WHEN MOD(s.student_id * 37 + TO_DAYS(d.att_date) * 11, 100) < IF(MOD(s.student_id, 7) = 0, 58, IF(MOD(s.student_id, 5) = 0, 78, 92)) THEN 'Late'
+         ELSE 'Absent'
+       END
+FROM students s
+CROSS JOIN (
+    SELECT CURDATE() - INTERVAL nums.n DAY AS att_date
+    FROM (
+        SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5
+        UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9 UNION ALL SELECT 10
+        UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13 UNION ALL SELECT 14 UNION ALL SELECT 15
+        UNION ALL SELECT 16 UNION ALL SELECT 17 UNION ALL SELECT 18 UNION ALL SELECT 19 UNION ALL SELECT 20
+        UNION ALL SELECT 21
+    ) nums
+) d
+LEFT JOIN (
+    SELECT '11' AS cn, 'A' AS sc, 'sita@gmail.com' AS temail
+    UNION ALL SELECT '11', 'B', 'rajesh.karki@gmail.com'
+    UNION ALL SELECT '12', 'A', 'sunita.gurung@gmail.com'
+    UNION ALL SELECT '12', 'B', 'prakash.adhikari@gmail.com'
+    UNION ALL SELECT '12', 'C', 'meena.thapa@gmail.com'
+) m ON m.cn = s.class AND m.sc = s.section
+LEFT JOIN teachers t ON t.email = m.temail
+WHERE DAYOFWEEK(d.att_date) <> 7
+  AND d.att_date NOT IN (SELECT holiday_date FROM holidays);
+
+INSERT INTO leave_requests (student_id, from_date, to_date, reason, status, reviewed_by, review_note, created_at)
+SELECT s.student_id,
+       CURDATE() + INTERVAL x.f DAY,
+       CURDATE() + INTERVAL x.t DAY,
+       x.reason,
+       x.status,
+       IF(x.status = 'Pending', NULL, (SELECT user_id FROM users WHERE username = 'admin' LIMIT 1)),
+       x.note,
+       NOW() - INTERVAL x.ago DAY
+FROM (
+    SELECT 'anita.shrestha@gmail.com' AS email, -9 AS f, -8 AS t, 'Fever, doctor advised rest' AS reason, 'Approved' AS status, 'Get well soon' AS note, 10 AS ago
+    UNION ALL SELECT 'bikash.tamang@gmail.com',   -6, -6, 'Family function',        'Approved', NULL, 8
+    UNION ALL SELECT 'sneha.maharjan@gmail.com',  -3, -2, 'Hospital check-up',      'Approved', 'Please show the doctor slip', 5
+    UNION ALL SELECT 'kiran.oli@gmail.com',        2,  4, 'Brother''s wedding',     'Approved', NULL, 3
+    UNION ALL SELECT 'asmita.regmi@gmail.com',     0,  1, 'Fever and cold',         'Approved', 'Take rest', 1
+    UNION ALL SELECT 'rohit.karki@gmail.com',      3,  3, 'Dental appointment',     'Pending',  NULL, 0
+    UNION ALL SELECT 'sabina.gurung@gmail.com',    5,  6, 'Travelling to hometown', 'Pending',  NULL, 1
+    UNION ALL SELECT 'prabin.dahal@gmail.com',     1,  2, 'Sports tournament',      'Pending',  NULL, 0
+    UNION ALL SELECT 'anil.chaudhary@gmail.com',   7,  9, 'Family trip',            'Pending',  NULL, 2
+    UNION ALL SELECT 'ram@gmail.com',              2,  3, 'Fever and cold',         'Pending',  NULL, 0
+    UNION ALL SELECT 'suman.rai@gmail.com',       -4, -4, 'Personal work',          'Rejected', 'Attendance is already low. Leave not allowed.', 6
+    UNION ALL SELECT 'nabin.magar@gmail.com',     -1,  1, 'Going to a concert',     'Rejected', 'This is not a valid reason.', 3
+    UNION ALL SELECT 'rabin.maharjan@gmail.com',  -7, -5, 'Trip with friends',      'Rejected', 'Please apply with a proper reason.', 9
+) x
+JOIN students s ON s.email = x.email;
+
+INSERT IGNORE INTO reports (student_id, report_date, from_date, to_date, total_days, attended_days, attendance_percentage, remarks)
+SELECT s.student_id, CURDATE(), CURDATE() - INTERVAL 14 DAY, CURDATE() - INTERVAL 1 DAY,
+       COUNT(a.attendance_id),
+       SUM(a.status IN ('Present','Late')),
+       ROUND(100 * SUM(a.status IN ('Present','Late')) / COUNT(a.attendance_id), 2),
+       'Two week report'
+FROM students s
+JOIN attendance a ON a.student_id = s.student_id
+ AND a.attendance_date BETWEEN CURDATE() - INTERVAL 14 DAY AND CURDATE() - INTERVAL 1 DAY
+GROUP BY s.student_id;
+
+INSERT IGNORE INTO users (full_name, username, email, password, role, status) VALUES
+('Rajesh Karki',   'rajesh', 'rajesh.karki@gmail.com',   '$2y$10$abcdefghijklmnopqrstuubAuHEKkstfFTty6XLHR2tswEb0slScC', 'Teacher', 'active'),
+('Anita Shrestha', 'anita',  'anita.shrestha@gmail.com', '$2y$10$abcdefghijklmnopqrstuubAuHEKkstfFTty6XLHR2tswEb0slScC', 'Student', 'active'),
+('Bikash Tamang',  'bikash', 'bikash.tamang@gmail.com',  '$2y$10$abcdefghijklmnopqrstuubAuHEKkstfFTty6XLHR2tswEb0slScC', 'Student', 'active');
+
+-- ---------------------------------------------------------------------
+-- 4. Triggers: write a line in activity_logs after every insert, update
+--    and delete. @app_user is set by each page's dbconnection.php.
+-- ---------------------------------------------------------------------
+DROP TRIGGER IF EXISTS trg_students_insert;
+DROP TRIGGER IF EXISTS trg_students_update;
+DROP TRIGGER IF EXISTS trg_students_delete;
+DROP TRIGGER IF EXISTS trg_teachers_insert;
+DROP TRIGGER IF EXISTS trg_teachers_update;
+DROP TRIGGER IF EXISTS trg_teachers_delete;
+DROP TRIGGER IF EXISTS trg_holidays_insert;
+DROP TRIGGER IF EXISTS trg_holidays_update;
+DROP TRIGGER IF EXISTS trg_holidays_delete;
+DROP TRIGGER IF EXISTS trg_leave_insert;
+DROP TRIGGER IF EXISTS trg_leave_update;
+DROP TRIGGER IF EXISTS trg_leave_delete;
+DROP TRIGGER IF EXISTS trg_users_insert;
+DROP TRIGGER IF EXISTS trg_classes_insert;
+DROP TRIGGER IF EXISTS trg_classes_update;
+DROP TRIGGER IF EXISTS trg_classes_delete;
+DROP TRIGGER IF EXISTS trg_subjects_insert;
+DROP TRIGGER IF EXISTS trg_subjects_update;
+DROP TRIGGER IF EXISTS trg_subjects_delete;
+
+-- STUDENTS
+CREATE TRIGGER trg_students_insert AFTER INSERT ON students FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added student: ', NEW.full_name, ' (Roll ', NEW.roll_no, ', Class ', NEW.class, '-', NEW.section, ')'));
+
+CREATE TRIGGER trg_students_update AFTER UPDATE ON students FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Edited student: ', NEW.full_name, ' (Roll ', NEW.roll_no, ')'));
+
+CREATE TRIGGER trg_students_delete AFTER DELETE ON students FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted student: ', OLD.full_name, ' (Roll ', OLD.roll_no, ')'));
+
+-- TEACHERS
+CREATE TRIGGER trg_teachers_insert AFTER INSERT ON teachers FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added teacher: ', NEW.full_name, ' (', NEW.subject, ')'));
+
+CREATE TRIGGER trg_teachers_update AFTER UPDATE ON teachers FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Edited teacher: ', NEW.full_name, ' (', NEW.subject, ')'));
+
+CREATE TRIGGER trg_teachers_delete AFTER DELETE ON teachers FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted teacher: ', OLD.full_name));
+
+-- HOLIDAYS
+CREATE TRIGGER trg_holidays_insert AFTER INSERT ON holidays FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added holiday: ', NEW.title, ' on ', NEW.holiday_date));
+
+CREATE TRIGGER trg_holidays_update AFTER UPDATE ON holidays FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Edited holiday: ', NEW.title, ' on ', NEW.holiday_date));
+
+CREATE TRIGGER trg_holidays_delete AFTER DELETE ON holidays FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted holiday: ', OLD.title, ' on ', OLD.holiday_date));
+
+-- LEAVE REQUESTS
+CREATE TRIGGER trg_leave_insert AFTER INSERT ON leave_requests FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added leave request - ', (SELECT full_name FROM students WHERE student_id = NEW.student_id), ' (', NEW.from_date, ' to ', NEW.to_date, ')'));
+
+CREATE TRIGGER trg_leave_update AFTER UPDATE ON leave_requests FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT(
+    CASE WHEN NEW.status <> OLD.status THEN CONCAT(NEW.status, ' leave request') ELSE 'Edited leave request' END,
+    ' - ', (SELECT full_name FROM students WHERE student_id = NEW.student_id),
+    ' (', NEW.from_date, ' to ', NEW.to_date, ')'));
+
+CREATE TRIGGER trg_leave_delete AFTER DELETE ON leave_requests FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted leave request - ', (SELECT full_name FROM students WHERE student_id = OLD.student_id), ' (', OLD.from_date, ' to ', OLD.to_date, ')'));
+
+-- NEW ACCOUNTS (registered on the login page)
+CREATE TRIGGER trg_users_insert AFTER INSERT ON users FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (NEW.user_id, CONCAT('Registered new account: ', NEW.username, ' (', NEW.role, ')'));
+
+-- CLASSES
+CREATE TRIGGER trg_classes_insert AFTER INSERT ON classes FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added class: ', NEW.class_name, '-', NEW.section));
+
+CREATE TRIGGER trg_classes_update AFTER UPDATE ON classes FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Edited class: ', NEW.class_name, '-', NEW.section));
+
+CREATE TRIGGER trg_classes_delete AFTER DELETE ON classes FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted class: ', OLD.class_name, '-', OLD.section));
+
+-- SUBJECTS
+CREATE TRIGGER trg_subjects_insert AFTER INSERT ON subjects FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Added subject: ', NEW.subject_name));
+
+CREATE TRIGGER trg_subjects_update AFTER UPDATE ON subjects FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Edited subject: ', NEW.subject_name));
+
+CREATE TRIGGER trg_subjects_delete AFTER DELETE ON subjects FOR EACH ROW
+INSERT INTO activity_logs (user_id, action)
+VALUES (@app_user, CONCAT('Deleted subject: ', OLD.subject_name));
